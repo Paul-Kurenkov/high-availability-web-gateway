@@ -1,2 +1,38 @@
-# high-availability-web-gateway
-High Availability setup with Keepalived (VRRP) and HAProxy for load balancing in Area57 homelab.
+# 🛡️ High Availability Web Gateway
+
+[← Back to Area57 Homelab](https://github.com/Paul-Kurenkov/area57-homelab)
+
+Отказоустойчивый веб-шлюз для балансировки нагрузки и обеспечения непрерывной доступности веб-сервисов в лаборатории **Area57**.
+
+## 🏗️ Архитектура
+
+Система состоит из двух узлов, которые совместно владеют виртуальным IP-адресом (VIP). Если основной узел выходит из строя, резервный забирает VIP на себя, и трафик продолжает идти.
+
+| Узел | IP-адрес | Роль | Приоритет VRRP |
+|------|----------|------|----------------|
+| **london** | `192.168.15.220` | MASTER | 150 |
+| **berlin** | `192.168.15.221` | BACKUP | 100 |
+| **VIP** | `192.168.15.100` | Виртуальный IP | — |
+
+### Как это работает
+
+1. **Keepalived** (VRRP) обменивается объявлениями по выделенному каналу (`10.10.10.0/30`).
+2. В штатном режиме VIP `192.168.15.100` находится на **london**.
+3. Если **london** падает (или служба HAProxy на нем останавливается), **berlin** замечает это, переходит в состояние `MASTER` и забирает VIP.
+4. **HAProxy** на обоих узлах балансирует трафик на backend-серверы (`tokyo:80`, `rome:80` и т.д.).
+
+### Схема потоков
+
+```mermaid
+graph LR
+    Client[Клиент] -->|HTTP/HTTPS| VIP[VIP 192.168.15.100]
+    
+    subgraph "HA Кластер"
+        VIP -->|Если london жив| L[london<br>HAProxy]
+        VIP -->|Если london упал| B[berlin<br>HAProxy]
+    end
+    
+    L --> T[tokyo:80]
+    L --> R[rome:80]
+    B --> T
+    B --> R
